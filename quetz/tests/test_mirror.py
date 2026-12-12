@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from urllib.parse import urlparse
 
 import pytest
+import zstandard
 
 from quetz import hookimpl, rest_models
 from quetz.authorization import Rules
@@ -86,8 +87,8 @@ def local_channel(db):
 
 
 @pytest.fixture
-def repo_content():
-    return b"Hello world!"
+def repo_content(request):
+    return {} if getattr(request, "param", None) == "mapping" else b"Hello world!"
 
 
 @pytest.fixture
@@ -660,6 +661,54 @@ def test_proxy_repodata_cached(client, owner, dummy_repo):
     assert dummy_repo == [
         ("http://host/repodata.json"),
     ]
+
+
+@pytest.mark.parametrize("repo_content", ["mapping"], indirect=True)
+@pytest.mark.parametrize("filename", ["repodata.json.zst", "current_repodata.json.zst"])
+def test_proxy_refreshes_expired_zstd_repodata(
+    client, owner, dummy_repo, repo_content, filename
+):
+    from quetz.main import pkgstore
+
+    versions = [b'{"packages": {}}', b'{"packages": {"update": {}}}']
+    compressor = zstandard.ZstdCompressor()
+    repo_content["/linux-64/" + filename] = compressor.compress(versions[0])
+
+    assert client.get("/api/dummylogin/bartosz").status_code == 200
+    channel = "zstd-proxy"
+    assert (
+        client.post(
+            "/api/channels",
+            json={
+                "name": channel,
+                "private": False,
+                "mirror_channel_url": "http://host",
+                "mirror_mode": "proxy",
+                "ttl": 3600,
+            },
+        ).status_code
+        == 201
+    )
+
+    url = f"/get/{channel}/linux-64/{filename}"
+    decompressor = zstandard.ZstdDecompressor()
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert decompressor.decompress(initial.content) == versions[0]
+    repo_content["/linux-64/" + filename] = compressor.compress(versions[1])
+
+    cached = client.get(url)
+    assert cached.status_code == 200
+    assert cached.content == initial.content
+    upstream = f"http://host/linux-64/{filename}"
+    assert dummy_repo == [upstream]
+
+    stored = Path(pkgstore.channels_dir) / channel / "linux-64" / filename
+    os.utime(stored, (1, 1))
+    refreshed = client.get(url)
+    assert refreshed.status_code == 200
+    assert decompressor.decompress(refreshed.content) == versions[1]
+    assert dummy_repo == [upstream, upstream]
 
 
 def test_method_not_implemented_for_proxies(client, proxy_channel):

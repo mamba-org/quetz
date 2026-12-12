@@ -1915,9 +1915,9 @@ def serve_path(
         repository = RemoteRepository(channel.mirror_channel_url, session)
         if not pkgstore.file_exists(channel.name, path):
             download_remote_file(repository, pkgstore, channel.name, path)
-        elif path.endswith(".json"):
-            # repodata.json and current_repodata.json are cached locally
-            # for channel.ttl seconds
+        elif path.endswith((".json", ".json.zst")):
+            # Refresh cached metadata after channel.ttl, including explicit
+            # requests for the Zstandard-compressed repodata variant.
             _, fmtime, _ = pkgstore.get_filemetadata(channel.name, path)
             if time.time() - fmtime >= channel.ttl:
                 download_remote_file(repository, pkgstore, channel.name, path)
