@@ -6,7 +6,10 @@ Quetz can be configured to mirror existing channels from other servers.
 Proxy channels
 ^^^^^^^^^^^^^^
 
-A proxy channel "mirrors" another channel usually from a different server, so that the packages can be installed from the proxy as if they were installed directly from that server. All downloaded packages are cached locally and the cache is always up to date (there is no risk of serving stale packages). The reason to use the proxy channel is to limit traffic to the server of origin or to serve a channel that could be inaccessible from behind the corporate firewall.
+A proxy channel "mirrors" another channel usually from a different server, so that the packages can be installed from the proxy as if they were installed directly from that server. Downloaded packages are cached locally. Proxy metadata in JSON and Zstandard-compressed
+JSON (for example, ``repodata.json`` and ``repodata.json.zst``) is served from
+the local cache until the channel's ``ttl`` (in seconds) expires. After expiry,
+the next request fetches a fresh copy from the origin. The reason to use the proxy channel is to limit traffic to the server of origin or to serve a channel that could be inaccessible from behind the corporate firewall.
 
 
 To create a proxy channel use the properties ``mirror_channel_url=URL_TO_SOURCE_CHANNEL`` and ``mirror_mode='proxy'`` in the POST method of ``/api/channels`` endpoint. For example, to proxy the channel named ``btel`` from anaconda cloud server, you might use the following request data:
